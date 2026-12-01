@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="uz">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>O‘yin ustaxonasi</title>
+<style>
+:root{color-scheme:dark;--bg:#111714;--panel:#1c2520;--border:#34463a;--ink:#f2f6ed;--muted:#b5c4b8;--lime:#d4fb79}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}header{border-bottom:1px solid var(--border)}.brand,main{max-width:1140px;margin:auto;padding:18px 22px}.brand{font-weight:800;letter-spacing:.03em}.brand span{color:var(--lime);margin-right:9px}h1{font-size:clamp(34px,6vw,60px);letter-spacing:-.055em;line-height:1.04;margin:20px 0 10px}h2{font-size:19px;margin:0 0 12px}p{color:var(--muted);line-height:1.5}.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;margin-top:18px}.panel{border:1px solid var(--border);padding:16px;border-radius:16px;background:var(--panel);min-width:0}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}button,select,input{font:inherit}button,select{border:1px solid var(--border);border-radius:9px;background:#25332b;color:var(--ink);padding:9px 12px;min-height:44px}button{cursor:pointer}button:hover{border-color:var(--lime)}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--lime);outline-offset:2px}button:disabled{opacity:.5;cursor:default}.primary,button[aria-pressed=true]{background:var(--lime);color:#1b2818;border-color:var(--lime);font-weight:750}.tools{display:grid;grid-template-columns:1fr 1fr;gap:7px}.tools button{font-size:14px}.sizes{display:flex;gap:10px;margin-bottom:15px}.sizes label{font-size:13px;color:var(--muted)}select{display:block;margin-top:4px}.actions{margin:14px 0 0}.boardframe{overflow:auto;padding:6px;background:#0f1712;border-radius:10px}.board{display:grid;grid-template-columns:repeat(var(--cols),minmax(28px,1fr));gap:2px;max-width:620px;margin:auto}.tile{padding:0;min-height:0;border:0;border-radius:3px;aspect-ratio:1;background:#344a3c;font-size:clamp(13px,3vw,26px);display:grid;place-items:center}.tile.wall{background:#1e2a23}.tile.start{background:#82cf91;color:#122819}.tile.exit{background:#a995ff;color:#241844}.tile.coin,.tile.key{color:#ffdc72}.tile.player{background:var(--lime);color:#20311a}.tile:hover{outline:1px solid #d4fb79;outline-offset:-1px}.bar{justify-content:space-between;margin-bottom:10px}.status{min-height:24px;color:var(--lime);margin:12px 0 0}.status.error{color:#ffad9e}.pad{justify-content:center;margin-top:14px}.pad button{min-width:48px}.help{font-size:14px;margin:12px 0 0}[hidden]{display:none!important}@media(max-width:740px){.layout{grid-template-columns:1fr}.panel{padding:12px}.tools{grid-template-columns:repeat(3,1fr)}.brand,main{padding:14px}.layout{gap:12px}.tools button{padding-inline:5px}}
+</style>
+<header><div class="brand"><span aria-hidden="true">▦</span>O‘yin ustaxonasi</div></header>
+<main>
+<h1 id="title">Labirint yarating</h1>
+<p id="intro">Kataklarga devor, kalit va chiqish eshigini qo‘ying. O‘yinni shu yerda sinab ko‘ring.</p>
+<div class="row" id="project">
+  <button id="new">Yangi labirint</button><button id="sample">Tayyor namuna</button><button id="load">Saqlangan loyihani ochish</button>
+  <button id="import">JSON ochish</button><input id="file" type="file" accept=".json,application/json" hidden>
+</div>
+<div class="layout" id="layout">
+  <aside class="panel" id="editor">
+    <h2>Muharrir</h2>
+    <div class="sizes"><label>Ustunlar<select id="width"></select></label><label>Qatorlar<select id="height"></select></label></div>
+    <div class="tools" id="tools"></div>
+    <div class="row actions"><button id="undo">Bekor qilish</button><button id="save">Saqlash</button></div>
+    <div class="row actions"><button id="json">JSON yuklash</button><button id="html">O‘yin HTML fayli</button></div>
+    <p class="help">Asbobni tanlang, keyin kerakli katakni bosing. «Yo‘l / O‘chirish» katakni bo‘shatadi.</p>
+  </aside>
+  <section class="panel">
+    <div class="row bar"><h2 id="mode">O‘yin maydoni</h2><div class="row"><button class="primary" id="play">Sinab ko‘rish</button><button id="restart" hidden>Qayta boshlash</button><button id="back" hidden>Muharrirga qaytish</button></div></div>
+    <div class="boardframe"><div class="board" id="board" aria-label="Labirint kataklari"></div></div>
+    <div class="row pad" id="pad" hidden><button data-move="left" aria-label="Chapga">←</button><button data-move="up" aria-label="Tepaga">↑</button><button data-move="down" aria-label="Pastga">↓</button><button data-move="right" aria-label="O‘ngga">→</button></div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+  </section>
+</div>
+</main>
+<script id="app">
+'use strict';
+const $=id=>document.getElementById(id);
+const pieces={
+  wall:['Devor',''],road:['Yo‘l / O‘chirish',''],start:['Boshlanish','●'],
+  coin:['Tanga','◆'],key:['Kalit','⚿'],exit:['Chiqish','▣']
+};
+const directions={left:[-1,0],right:[1,0],up:[0,-1],down:[0,1]};
+const slot='oyin-ustaxonasi-labirint-v1';
+const validSize=n=>Number.isInteger(n)&&n>=5&&n<=20;
+const blank=(w,h)=>({version:1,w,h,cells:Array(w*h).fill('road')});
+const clone=p=>({...p,cells:p.cells.slice()});
+function sample(){
+  const map=['###########','#S..#..C..#','#.#.#.###.#','#.#...#K..#','#.#####.#.#','#.C.....#E#','###########'];
+  const symbols={'#':'wall','.':'road',S:'start',C:'coin',K:'key',E:'exit'};
+  return {version:1,w:map[0].length,h:map.length,cells:map.flatMap(row=>Array.from(row,c=>symbols[c]))};
+}
+function readProject(p){
+  if(!p||p.version!==1||!validSize(p.w)||!validSize(p.h)||!Array.isArray(p.cells)||p.cells.length!==p.w*p.h||!p.cells.every(t=>typeof t==='string'&&Object.hasOwn(pieces,t)))throw Error('JSON fayli noto‘g‘ri yoki bu muharrirga mos kelmaydi.');
+  return {version:1,w:p.w,h:p.h,cells:p.cells.slice()};
+}
+function adjacent(p,i,[dx,dy]){
+  const x=i%p.w+dx,y=Math.floor(i/p.w)+dy;
+  return x>=0&&x<p.w&&y>=0&&y<p.h?y*p.w+x:-1;
+}
+function issue(p){
+  for(const [type,label] of [['start','boshlanish joyi'],['exit','chiqish eshigi']]){
+    if(p.cells.filter(x=>x===type).length!==1)return 'Maydonda bitta '+label+' bo‘lishi kerak.';
+  }
+  if(p.cells.filter(x=>x==='key').length>1)return 'Maydonda ko‘pi bilan bitta kalit bo‘lishi mumkin.';
+  const key=p.cells.indexOf('key'),start=p.cells.indexOf('start'),exit=p.cells.indexOf('exit');
+  const queue=[[start,key<0]],visited=new Set([start+':'+(key<0)]);
+  let reachedKey=key<0;
+  for(const [i,hasKey] of queue){
+    if(i===exit&&hasKey)return '';
+    for(const direction of Object.values(directions)){
+      const next=adjacent(p,i,direction);
+      if(next<0||p.cells[next]==='wall'||(next===exit&&!hasKey))continue;
+      const unlocked=hasKey||next===key,state=next+':'+unlocked;
+      reachedKey ||= unlocked;
+      if(!visited.has(state)){visited.add(state);queue.push([next,unlocked]);}
+    }
+  }
+  return reachedKey?'Chiqish eshigigacha yetib bo‘lmaydi. Yo‘l oching.':'Kalitgacha yetib bo‘lmaydi. Kalitga yo‘l oching.';
+}
+const payload=$('published');
+const standalone=Boolean(payload);
+let project=standalone?readProject(JSON.parse(atob(payload.textContent.trim()))):sample();
+let tool='wall',history=[],run=null,statusActive=false;
+function notice(text='',error=false){const el=$('status');el.textContent=text;el.classList.toggle('error',error);}
+function push(){history.push(clone(project));if(history.length>80)history.shift();}
+function replace(p){push();project=p;draw();notice();}
+function paint(i){
+  if(run||standalone||project.cells[i]===tool)return;
+  push();
+  if(['start','exit','key'].includes(tool)){
+    const old=project.cells.indexOf(tool);
+    if(old>=0)project.cells[old]='road';
+  }
+  project.cells[i]=tool;
+  draw(i);
+  if(statusActive){const problem=issue(project);notice(problem,!!problem);}
+}
+function draw(focusIndex){
+  const board=$('board');
+  board.style.setProperty('--cols',project.w);
+  board.replaceChildren(...project.cells.map((type,i)=>{
+    const tile=document.createElement(run?'div':'button');
+    const player=run?.pos===i;
+    const visible=run&&(run.collected.has(i)||(type==='start'&&!player))?'road':type;
+    tile.className='tile '+(player?'player':visible);
+    tile.textContent=player?'●':pieces[visible][1];
+    tile.setAttribute('aria-label',(Math.floor(i/project.w)+1)+'-qator, '+(i%project.w+1)+'-ustun: '+(player?'O‘yinchi':pieces[visible][0]));
+    if(!run){tile.type='button';tile.onclick=()=>paint(i);}
+    return tile;
+  }));
+  if(Number.isInteger(focusIndex))board.children[focusIndex]?.focus({preventScroll:true});
+  $('width').value=project.w;$('height').value=project.h;
+  $('undo').disabled=!history.length;
+  $('editor').hidden=!!run||standalone;
+  $('project').hidden=!!run||standalone;
+  $('intro').hidden=!!run||standalone;
+  $('play').hidden=!!run||standalone;
+  $('restart').hidden=!run;$('back').hidden=!run||standalone;$('pad').hidden=!run;
+  $('layout').style.gridTemplateColumns=run||standalone?'minmax(0,1fr)':'';
+  $('mode').textContent=run?'Labirintni o‘ynash':'O‘yin maydoni';
+}
+function resize(){
+  const w=Number($('width').value),h=Number($('height').value),next=blank(w,h);
+  for(let y=0;y<Math.min(h,project.h);y++)for(let x=0;x<Math.min(w,project.w);x++)next.cells[y*w+x]=project.cells[y*project.w+x];
+  replace(next);
+}
+function scoreboard(prefix=''){
+  const total=project.cells.filter(c=>c==='coin').length;
+  notice(prefix+'Tangalar: '+run.coins+'/'+total+(project.cells.includes('key')?' · Kalit: '+(run.key?'olindi':'kerak'):''));
+}
+function play(){
+  const problem=issue(project);
+  if(problem){statusActive=true;notice(problem,true);return;}
+  run={pos:project.cells.indexOf('start'),key:false,coins:0,collected:new Set(),won:false};
+  draw();scoreboard();
+}
+function move(direction){
+  if(!run||run.won)return;
+  const i=adjacent(project,run.pos,directions[direction]);
+  if(i<0||project.cells[i]==='wall')return;
+  const type=project.cells[i];
+  if(type==='exit'&&project.cells.includes('key')&&!run.key){notice('Eshikni ochish uchun kalitni oling.',true);return;}
+  run.pos=i;
+  if(type==='coin'&&!run.collected.has(i)){run.coins++;run.collected.add(i);}
+  if(type==='key'){run.key=true;run.collected.add(i);}
+  run.won=type==='exit';
+  draw();scoreboard(run.won?'Labirint yakunlandi! ':'');
+}
+function download(name,type,data){
+  const url=URL.createObjectURL(new Blob([data],{type}));
+  const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),3000);
+}
+for(const id of ['width','height']){
+  for(let n=5;n<=20;n++)$(id).add(new Option(n,n));
+  $(id).onchange=resize;
+}
+for(const [value,[label]] of Object.entries(pieces)){
+  const button=document.createElement('button');
+  button.type='button';button.textContent=label;button.dataset.tool=value;
+  button.setAttribute('aria-pressed',String(value===tool));
+  button.onclick=()=>{
+    tool=value;
+    for(const b of $('tools').children)b.setAttribute('aria-pressed',String(b.dataset.tool===tool));
+  };
+  $('tools').append(button);
+}
+$('new').onclick=()=>replace(blank(project.w,project.h));
+$('sample').onclick=()=>replace(sample());
+$('undo').onclick=()=>{if(history.length){project=history.pop();draw();notice();}};
+$('save').onclick=()=>{try{localStorage.setItem(slot,JSON.stringify(project));notice('Loyiha shu brauzerda saqlandi.');}catch{notice('Brauzer saqlashga ruxsat bermadi. JSON faylini yuklab oling.',true);}};
+$('load').onclick=()=>{try{const data=localStorage.getItem(slot);if(!data){notice('Hozircha saqlangan loyiha yo‘q.');return;}replace(readProject(JSON.parse(data)));notice('Saqlangan loyiha ochildi.');}catch{notice('Saqlangan loyihani ochib bo‘lmadi.',true);}};
+$('json').onclick=()=>download('labirint-loyihasi.json','application/json',JSON.stringify(project,null,2));
+$('import').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const input=e.target,file=input.files[0];input.value='';
+  if(!file)return;
+  try{if(file.size>100000)throw Error();replace(readProject(JSON.parse(await file.text())));notice('JSON loyihasi ochildi.');}
+  catch{notice('JSON faylini ochib bo‘lmadi. Muharrirdan yuklangan loyiha faylini tanlang.',true);}
+};
+$('html').onclick=()=>{
+  const problem=issue(project);
+  if(problem){statusActive=true;notice(problem,true);return;}
+  const copy=document.documentElement.cloneNode(true);
+  for(const id of ['board','tools','width','height','status'])copy.querySelector('#'+id).replaceChildren();
+  const data=document.createElement('script');data.id='published';data.type='text/plain';
+  data.textContent=btoa(JSON.stringify(project));
+  copy.querySelector('#app').before(data);
+  download('labirint.html','text/html;charset=utf-8','<!doctype html>\n'+copy.outerHTML);
+};
+$('play').onclick=play;$('restart').onclick=play;
+$('back').onclick=()=>{run=null;draw();notice();};
+$('pad').onclick=e=>{const dir=e.target.closest('[data-move]')?.dataset.move;if(dir)move(dir);};
+const keys={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'};
+document.addEventListener('keydown',e=>{if(run&&Object.hasOwn(keys,e.key)){e.preventDefault();move(keys[e.key]);}});
+if(standalone){document.title='Labirint';$('title').textContent='Labirint';play();}else{draw();}
+</script>
+</html>
